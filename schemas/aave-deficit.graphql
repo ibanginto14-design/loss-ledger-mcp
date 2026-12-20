@@ -1,0 +1,89 @@
+# Integer amounts are raw token units and exact. "...Normalized" is the same
+# amount divided by 10^decimals, or null when the token does not report decimals.
+# Never add normalized amounts of different tokens: they are not USD.
+type Reserve @entity(immutable: false) {
+  id: Bytes!
+  token: Token!
+  createdNormalized: BigDecimal
+  coveredNormalized: BigDecimal
+  outstandingNormalized: BigDecimal
+  peakNormalized: BigDecimal
+  created: BigInt!
+  covered: BigInt!
+  outstanding: BigInt!
+  peak: BigInt!
+  episodesCount: BigInt!
+  current: Episode
+  lastBlock: BigInt!
+  lastTimestamp: BigInt!
+  history: [Movement!]! @derivedFrom(field:"reserve")
+  episodes: [Episode!]! @derivedFrom(field:"reserve")
+}
+type Episode @entity(immutable: false) {
+  id: ID!
+  reserve: Reserve!
+  openedAt: BigInt!
+  openedBlock: BigInt!
+  closedAt: BigInt
+  closedBlock: BigInt
+  durationSeconds: BigInt
+  active: Boolean!
+  created: BigInt!
+  covered: BigInt!
+  outstanding: BigInt!
+  peak: BigInt!
+  coveragePpm: BigInt!
+  createdNormalized: BigDecimal
+  coveredNormalized: BigDecimal
+  outstandingNormalized: BigDecimal
+  peakNormalized: BigDecimal
+  history: [Movement!]! @derivedFrom(field:"episode")
+}
+enum Direction { CREATED COVERED }
+type Movement @entity(immutable: true) {
+  id: Bytes!
+  reserve: Reserve!
+  episode: Episode
+  kind: Direction!
+  borrower: Bytes
+  caller: Bytes
+  amount: BigInt!
+  before: BigInt!
+  after: BigInt!
+  opened: Boolean!
+  closed: Boolean!
+  blockNumber: BigInt!
+  timestamp: BigInt!
+  tx: Bytes!
+  logIndex: BigInt!
+  sequence: BigInt!
+  amountNormalized: BigDecimal
+  afterNormalized: BigDecimal
+}
+type ReserveDay @entity(immutable: false) {
+  id: ID!
+  reserve: Reserve!
+  day: BigInt!
+  opening: BigInt!
+  created: BigInt!
+  covered: BigInt!
+  netChange: BigInt!
+  closing: BigInt!
+  peak: BigInt!
+  movements: BigInt!
+  createdNormalized: BigDecimal
+  coveredNormalized: BigDecimal
+  closingNormalized: BigDecimal
+}
+
+# Optional ERC-20 metadata, read once from the contract at readAtBlock. Symbols
+# are self-reported and NOT unique: the address (id) is the identity. A null
+# field means the contract does not report it. Later renames are not tracked.
+type Token @entity(immutable: true) {
+  id: Bytes!
+  symbol: String
+  name: String
+  decimals: Int
+  readAtBlock: BigInt!
+  readAtTimestamp: BigInt!
+}

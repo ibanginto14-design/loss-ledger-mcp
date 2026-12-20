@@ -1,0 +1,45 @@
+# Values keep the unit in "unit": BPS (10000 = 100%), BOOL (0 or 1) or TOKEN.
+# TOKEN caps are WHOLE tokens as stored by Aave: do NOT divide by decimals.
+# "token" is null for protocol-wide fees, whose subject is the configurator.
+type Parameter @entity(immutable: false) {
+  id: ID!
+  subject: Bytes!
+  token: Token
+  key: String!
+  unit: String!
+  lastReported: BigInt!
+  lastBlock: BigInt!
+  count: BigInt!
+  history: [ParameterChange!]! @derivedFrom(field: "parameter")
+}
+
+type ParameterChange @entity(immutable: true) {
+  id: ID!
+  parameter: Parameter!
+  subject: Bytes!
+  token: Token
+  key: String!
+  unit: String!
+  eventName: String!
+  previous: BigInt
+  previousSource: String!
+  value: BigInt!
+  delta: BigInt
+  blockNumber: BigInt!
+  timestamp: BigInt!
+  transaction: Bytes!
+  logIndex: BigInt!
+  configurator: Bytes!
+}
+
+# Optional ERC-20 metadata, read once from the contract at readAtBlock. Symbols
+# are self-reported and NOT unique: the address (id) is the identity. A null
+# field means the contract does not report it. Later renames are not tracked.
+type Token @entity(immutable: true) {
+  id: Bytes!
+  symbol: String
+  name: String
+  decimals: Int
+  readAtBlock: BigInt!
+  readAtTimestamp: BigInt!
+}

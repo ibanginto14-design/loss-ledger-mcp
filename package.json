@@ -1,0 +1,47 @@
+{
+  "name": "loss-ledger-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for DeFi lending losses and risk: Morpho Blue and Vault V2 bad debt, stuck markets and vault losses, Aave V3 and Compound V3 liquidation risk, Aave deficit and governance, and Ethereum token mints, burns and dormant wallets. Data from 11 subgraphs on The Graph.",
+  "type": "module",
+  "bin": {
+    "loss-ledger-mcp": "bin/loss-ledger-mcp.js"
+  },
+  "mcpName": "io.github.ibanginto14-design/loss-ledger-mcp",
+  "files": [
+    "bin",
+    "src",
+    "schemas",
+    "README.md",
+    "README.es.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "the-graph",
+    "subgraph",
+    "defi",
+    "morpho",
+    "aave",
+    "compound",
+    "bad-debt",
+    "liquidations",
+    "risk"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ibanginto14-design/loss-ledger-mcp.git"
+  },
+  "homepage": "https://github.com/ibanginto14-design/loss-ledger-mcp#readme",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  }
+}

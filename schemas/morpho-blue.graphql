@@ -1,0 +1,168 @@
+# Integer amounts are raw token units and exact. "...Normalized" is the same
+# amount divided by 10^decimals, or null when the token does not report decimals.
+# supply, interest, repaid and loss are in the loan token; seized is in the
+# collateral token. Sort by lossNormalized, not loss: raw amounts of tokens with
+# 18 decimals always outrank USDC. Nulls sort first in descending order, so add
+# lossNormalized_gt: "0". Normalized amounts are token units, not USD.
+type Market @entity(immutable: false) {
+  id: Bytes!
+  loanToken: Bytes!
+  collateralToken: Bytes!
+  loanAsset: Token!
+  collateralAsset: Token # null for idle markets without collateral
+  oracle: Bytes!
+  irm: Bytes!
+  lltv: BigInt!
+  createdBlock: BigInt!
+  supply: BigInt!
+  grossInterest: BigInt!
+  liquidations: BigInt!
+  lossEvents: BigInt!
+  repaid: BigInt!
+  loss: BigInt!
+  worstLossPpm: BigInt!
+  lastLossAt: BigInt
+  # repaid remains liquidation repayments only. Repay also includes third-party payments.
+  borrowedAssets: BigInt!
+  borrowedAssetsNormalized: BigDecimal
+  repaidByBorrowers: BigInt!
+  repaidByBorrowersNormalized: BigDecimal
+  # Positive net cash outflow including booked losses. Repayments may contain interest.
+  # Both principal estimates are LOWER BOUNDS. Principal still owed excludes booked losses.
+  netPrincipalOut: BigInt!
+  netPrincipalOutNormalized: BigDecimal
+  principalStillOwed: BigInt!
+  principalStillOwedNormalized: BigDecimal
+  totalBorrow: BigInt!
+  totalBorrowNormalized: BigDecimal
+  # Residual above minimum principal, not proof of uncollectible interest.
+  interestOwed: BigInt!
+  interestOwedNormalized: BigDecimal
+  collateral: BigInt!
+  collateralNormalized: BigDecimal
+  totalSupplyShares: BigInt!
+  totalBorrowShares: BigInt!
+  openBorrowers: BigInt!
+  openLenders: BigInt!
+  lossIndex: BigInt! # cumulative loss per share scaled by 10^36
+  utilizationPpm: BigInt # null when supply is zero
+  # Event-time Unix seconds only. Compute elapsed days at query time from fullSince.
+  fullSince: BigInt # continuous utilization >= 999000 ppm
+  lastBorrowAt: BigInt
+  lastRepayAt: BigInt # Repay only
+  lastWithdrawAt: BigInt # Withdraw only
+  positions: [Position!]! @derivedFrom(field:"market")
+  history: [Liquidation!]! @derivedFrom(field:"market")
+  supplyNormalized: BigDecimal
+  grossInterestNormalized: BigDecimal
+  repaidNormalized: BigDecimal
+  lossNormalized: BigDecimal
+}
+type Liquidation @entity(immutable: true) {
+  id: Bytes!
+  market: Market!
+  loanToken: Bytes!
+  collateralToken: Bytes!
+  loanAsset: Token!
+  collateralAsset: Token # null for idle markets without collateral
+  borrower: Bytes!
+  liquidator: Bytes!
+  repaid: BigInt!
+  seized: BigInt!
+  loss: BigInt!
+  lossPerShare: BigInt! # floor(loss * 10^36 / (totalSupplyShares + 1000000))
+  totalSupplyShares: BigInt! # at this log, including any previous fee mint
+  supplyBefore: BigInt!
+  supplyAfter: BigInt!
+  lossPpm: BigInt
+  blockNumber: BigInt!
+  timestamp: BigInt!
+  tx: Bytes!
+  logIndex: BigInt!
+  repaidNormalized: BigDecimal
+  seizedNormalized: BigDecimal
+  lossNormalized: BigDecimal
+  supplyBeforeNormalized: BigDecimal
+  supplyAfterNormalized: BigDecimal
+}
+type MarketDay @entity(immutable: false) {
+  id: ID!
+  market: Market!
+  day: BigInt!
+  liquidations: BigInt!
+  lossEvents: BigInt!
+  repaid: BigInt!
+  loss: BigInt!
+  seized: BigInt!
+  repaidNormalized: BigDecimal
+  lossNormalized: BigDecimal
+  seizedNormalized: BigDecimal
+}
+type LoanDay @entity(immutable: false) {
+  id: ID!
+  loanToken: Bytes!
+  loanAsset: Token!
+  day: BigInt!
+  liquidations: BigInt!
+  lossEvents: BigInt!
+  repaid: BigInt!
+  loss: BigInt!
+  repaidNormalized: BigDecimal
+  lossNormalized: BigDecimal
+}
+
+# Optional ERC-20 metadata, read once from the contract at readAtBlock. Symbols
+# are self-reported and NOT unique: the address (id) is the identity. A null
+# field means the contract does not report it. Later renames are not tracked.
+type Token @entity(immutable: true) {
+  id: Bytes!
+  symbol: String
+  name: String
+  decimals: Int
+  readAtBlock: BigInt!
+  readAtTimestamp: BigInt!
+}
+
+type Config @entity(immutable: false) {
+  id: ID!
+  feeRecipient: Bytes!
+}
+
+# Shares are protocol units. At the same block, assets down =
+# floor(shares * (totalAssets + 1) / (totalShares + 1000000)).
+# Use supply or totalBorrow and the corresponding share total.
+type Position @entity(immutable: false) {
+  id: Bytes! # bytes32 market id followed by 20 user bytes
+  market: Market!
+  user: Bytes!
+  supplyShares: BigInt!
+  borrowShares: BigInt!
+  collateral: BigInt!
+  collateralNormalized: BigDecimal
+  borrowedAssets: BigInt!
+  borrowedAssetsNormalized: BigDecimal
+  repaidAssets: BigInt!
+  repaidAssetsNormalized: BigDecimal
+  repaidInLiquidations: BigInt!
+  repaidInLiquidationsNormalized: BigDecimal
+  liquidations: BigInt!
+  createdAt: BigInt!
+  updatedAt: BigInt!
+  lossIndexPaid: BigInt!
+  # Total including pending in raw loan units =
+  # lostAssets + floor(supplyShares * (market.lossIndex - lossIndexPaid) / 10^36).
+  # lostAssetsNormalized only covers the settled part.
+  lostAssets: BigInt!
+  lostAssetsNormalized: BigDecimal
+}
+
+# Exact intra-block reconstruction of the lender set without scanning holders.
+type ShareChange @entity(immutable: true) {
+  id: Bytes!
+  market: Market!
+  user: Bytes!
+  blockNumber: BigInt!
+  logIndex: BigInt!
+  tx: Bytes!
+  sharesAfter: BigInt!
+}

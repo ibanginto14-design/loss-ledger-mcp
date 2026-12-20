@@ -1,0 +1,58 @@
+# Mint and burn SIGNALS: Transfer events from or to the zero address, summed
+# from observedFromBlock. minted, burned and net are NOT the total supply unless
+# historyComplete is true, and even then rebases, bridges and tokens that skip
+# Transfer events make them diverge. Integers are raw and exact; "...Normalized"
+# divides by the token decimals, or is null when they are unknown.
+type TokenFlow @entity(immutable: false) {
+  id: Bytes!
+  token: Token!
+  observedFromBlock: BigInt! # first block this tracker covers for the contract
+  historyComplete: Boolean! # true only if that covers the contract since creation
+  supplyAtFirstBlock: BigInt # totalSupply() at the END of firstBlock, if readable
+  firstBlock: BigInt!
+  lastBlock: BigInt!
+  minted: BigInt!
+  burned: BigInt!
+  net: BigInt!
+  events: BigInt!
+  days: [FlowDay!]! @derivedFrom(field:"token")
+  mintedNormalized: BigDecimal
+  burnedNormalized: BigDecimal
+  netNormalized: BigDecimal
+}
+type FlowDay @entity(immutable: false) {
+  id: ID!
+  token: TokenFlow!
+  day: BigInt!
+  minted: BigInt!
+  burned: BigInt!
+  net: BigInt!
+  events: BigInt!
+  mintedNormalized: BigDecimal
+  burnedNormalized: BigDecimal
+  netNormalized: BigDecimal
+}
+type SupplyEvent @entity(immutable: true) {
+  id: Bytes!
+  token: TokenFlow!
+  kind: String!
+  account: Bytes!
+  amount: BigInt!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  logIndex: BigInt!
+  tx: Bytes!
+  amountNormalized: BigDecimal
+}
+
+# Optional ERC-20 metadata, read once from the contract at readAtBlock. Symbols
+# are self-reported and NOT unique: the address (id) is the identity. A null
+# field means the contract does not report it. Later renames are not tracked.
+type Token @entity(immutable: true) {
+  id: Bytes!
+  symbol: String
+  name: String
+  decimals: Int
+  readAtBlock: BigInt!
+  readAtTimestamp: BigInt!
+}

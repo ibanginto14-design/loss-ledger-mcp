@@ -1,0 +1,198 @@
+# Integer amounts are exact: assets in units of the underlying token, shares in
+# units of the vault. "...Normalized" divides by the matching decimals, or is
+# null when they are unknown. They are token units, not USD, and flows are not TVL.
+type Vault @entity(immutable: false) {
+  id: Bytes!
+  asset: Bytes!
+  assetToken: Token!
+  shareDecimals: Int
+  owner: Bytes!
+  curator: Bytes
+  createdBlock: BigInt!
+  createdAt: BigInt!
+  creationTx: Bytes!
+  lastBlock: BigInt!
+  eventCount: BigInt!
+  events: [VaultEvent!]! @derivedFrom(field:"vault")
+  caps: [RiskCap!]! @derivedFrom(field:"vault")
+  days: [VaultDay!]! @derivedFrom(field:"vault")
+  adapters: [Adapter!]! @derivedFrom(field:"vault")
+  roles: [Role!]! @derivedFrom(field:"vault")
+  name: String # self-reported, not unique
+  symbol: String
+  # Value as of the last accounted operation (accruedAt). The contract only
+  # accounts interest and losses when somebody interacts with the vault.
+  totalAssets: BigInt!
+  totalAssetsNormalized: BigDecimal
+  totalShares: BigInt!
+  sharePrice: BigDecimal # assets per whole share, null when a scale is unknown
+  accruedAt: BigInt
+  # Sum of every increase and every decrease accounted by AccrueInterest.
+  # A loss is never reduced by later gains: compare both fields.
+  interest: BigInt!
+  interestNormalized: BigDecimal
+  loss: BigInt!
+  lossNormalized: BigDecimal
+  lossEvents: BigInt! # losses of at least 1 ppm, the ones stored in losses
+  worstLossPpm: BigInt!
+  lastLossAt: BigInt
+  lossIndex: BigInt! # cumulative loss per raw share scaled by 10^36
+  holderCount: BigInt! # accounts with shares, a vault or contract counts as one
+  holders: [Holder!]! @derivedFrom(field:"vault")
+  losses: [VaultLoss!]! @derivedFrom(field:"vault")
+}
+# One accounted drop in value of at least 1 ppm. Smaller rounding drops only add
+# to Vault.loss. It is an accounting entry: the vault may recover part later.
+type VaultLoss @entity(immutable: true) {
+  id: Bytes!
+  vault: Vault!
+  assetsBefore: BigInt!
+  assetsAfter: BigInt!
+  loss: BigInt!
+  assetsBeforeNormalized: BigDecimal
+  lossNormalized: BigDecimal
+  lossPpm: BigInt! # 1000000 = everything
+  totalShares: BigInt! # before the fee shares of the same operation
+  lossPerShare: BigInt! # floor(loss * 10^36 / (totalShares + virtual shares))
+  holderCount: BigInt!
+  transaction: Bytes!
+  blockNumber: BigInt!
+  timestamp: BigInt!
+  logIndex: BigInt!
+}
+# Total lost by a holder, pending part included, in raw asset units =
+# lostAssets + floor(shares * (vault.lossIndex - lossIndexPaid) / 10^36).
+# Shares moved by transfer keep their past losses with the previous owner.
+type Holder @entity(immutable: false) {
+  id: Bytes! # vault address followed by the account address
+  vault: Vault!
+  account: Bytes!
+  shares: BigInt!
+  sharesNormalized: BigDecimal
+  deposited: BigInt! # deposits made on behalf of the account
+  depositedNormalized: BigDecimal
+  withdrawn: BigInt! # withdrawals of its shares, exit penalties included
+  withdrawnNormalized: BigDecimal
+  lossIndexPaid: BigInt!
+  lostAssets: BigInt!
+  lostAssetsNormalized: BigDecimal
+  firstAt: BigInt!
+  updatedAt: BigInt!
+}
+enum RiskKind { ADAPTER COLLATERAL MARKET DURATION OTHER }
+type VaultEvent @entity(immutable: true) {
+  id: Bytes!
+  vault: Vault!
+  kind: String!
+  transaction: Bytes!
+  blockNumber: BigInt!
+  timestamp: BigInt!
+  logIndex: BigInt!
+  transactionFrom: Bytes!
+  account: Bytes
+  sender: Bytes
+  receiver: Bytes
+  assets: BigInt
+  shares: BigInt
+  adapter: Bytes
+  change: BigInt
+  allocationIds: [Bytes!]
+  penalty: BigInt
+  capId: Bytes
+  capData: Bytes
+  previous: BigInt
+  value: BigInt
+  enabled: Boolean
+  actionHash: Bytes
+  executableAt: BigInt
+  assetsNormalized: BigDecimal
+  sharesNormalized: BigDecimal
+  penaltyNormalized: BigDecimal
+}
+type RiskCap @entity(immutable: false) {
+  id: ID!
+  vault: Vault!
+  capId: Bytes!
+  capData: Bytes!
+  absolute: BigInt # units of the underlying token
+  relative: BigInt # WAD fraction of total assets, 1e18 = 100%
+  absoluteNormalized: BigDecimal
+  relativeFraction: BigDecimal # 0.25 = 25%
+  # What this limit covers, read from capData:
+  # ADAPTER    everything placed through one adapter
+  # COLLATERAL everything lent against one collateral token
+  # MARKET     one Morpho Blue market through one adapter
+  # DURATION   one duration bucket of a fixed-rate adapter
+  kind: RiskKind!
+  label: String # text at the start of capData, whatever the kind
+  duration: BigInt # seconds
+  adapter: Bytes
+  collateralToken: Bytes
+  collateralAsset: Token
+  loanToken: Bytes
+  oracle: Bytes
+  irm: Bytes
+  lltv: BigInt
+  morphoMarket: Bytes # market id in Morpho Blue
+  # Same figure as allocation(id) in the contract. Updated when the vault
+  # allocates or deallocates there, so later interest and losses are missing.
+  # One asset counts once per kind: never add different kinds together.
+  allocation: BigInt!
+  allocationNormalized: BigDecimal
+  allocatedAt: BigInt
+  lastEvent: VaultEvent!
+}
+type Role @entity(immutable: false) {
+  id: ID!
+  vault: Vault!
+  account: Bytes!
+  role: String!
+  enabled: Boolean!
+  lastEvent: VaultEvent!
+}
+type Adapter @entity(immutable: false) {
+  id: ID!
+  vault: Vault!
+  address: Bytes!
+  enabled: Boolean!
+  lastEvent: VaultEvent!
+}
+type VaultDay @entity(immutable: false) {
+  id: ID!
+  vault: Vault!
+  dayStart: BigInt!
+  deposits: BigInt!
+  withdrawals: BigInt!
+  netFlow: BigInt!
+  allocated: BigInt!
+  deallocated: BigInt!
+  forceCount: BigInt!
+  penalties: BigInt!
+  capChanges: BigInt!
+  depositsNormalized: BigDecimal
+  withdrawalsNormalized: BigDecimal
+  netFlowNormalized: BigDecimal
+  allocatedNormalized: BigDecimal
+  deallocatedNormalized: BigDecimal
+  penaltiesNormalized: BigDecimal
+  # Closing values of the day, after its last indexed event.
+  totalAssets: BigInt!
+  totalAssetsNormalized: BigDecimal
+  totalShares: BigInt!
+  sharePrice: BigDecimal
+  holderCount: BigInt!
+  loss: BigInt!
+  lossNormalized: BigDecimal
+}
+
+# Optional ERC-20 metadata, read once from the contract at readAtBlock. Symbols
+# are self-reported and NOT unique: the address (id) is the identity. A null
+# field means the contract does not report it. Later renames are not tracked.
+type Token @entity(immutable: true) {
+  id: Bytes!
+  symbol: String
+  name: String
+  decimals: Int
+  readAtBlock: BigInt!
+  readAtTimestamp: BigInt!
+}

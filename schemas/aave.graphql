@@ -1,0 +1,298 @@
+# One row per account, refreshed on every tracked event of that account.
+# Since v5.1.0 all values are read from the protocol at the end of that block
+# (Aave: Pool.getUserAccountData; Compound V3: borrow balance, collateral and
+# prices from Comet). Between events they can become stale as prices move:
+# always check lastUpdatedTimestamp.
+type Position @entity(immutable: false) {
+  id: ID!
+  user: Bytes!
+  reserve: Bytes! # first asset seen for the account (zero address if unknown), NOT its only asset
+  protocol: String!
+  network: String!
+  collateral: BigDecimal! # USD * 1e18, so existing clients dividing by 1e18 get USD
+  debt: BigDecimal! # USD * 1e18
+  collateralUSD: BigDecimal! # USD at the protocol oracle price
+  debtUSD: BigDecimal!
+  hasDebt: Boolean!
+  healthFactor: BigDecimal! # 999 when hasDebt is false
+  liquidationThreshold: BigDecimal! # 0..1, weighted over the account's collateral
+  riskLevel: String! # CRITICAL <1.05, DANGER <1.1, HIGH <1.2, WARNING <1.5, CAUTION <2, SAFE
+  riskScore: Int!
+  riskSource: String! # AAVE_GET_USER_ACCOUNT_DATA or COMPOUND_V3_COMET
+  lastHealthFactorChange: BigInt! # block of the last riskLevel change
+  lastUpdatedBlock: BigInt!
+  lastUpdatedTimestamp: BigInt!
+}
+
+type LiquidationCall @entity(immutable: true) {
+  id: ID!
+  user: Bytes!
+  protocol: String!
+  network: String!
+  collateralAsset: Bytes!
+  debtAsset: Bytes!
+  debtToCover: BigDecimal!
+  liquidatedCollateral: BigDecimal!
+  liquidator: Bytes!
+  blockNumber: BigInt!
+  timestamp: BigInt!
+  transactionHash: Bytes!
+}
+
+# Account health factor at each tracked event. Protocol-sourced since v5.1.0.
+type HealthFactorSnapshot @entity(immutable: true) {
+  id: ID!
+  user: Bytes!
+  protocol: String!
+  network: String!
+  healthFactor: BigDecimal!
+  riskLevel: String!
+  riskScore: Int!
+  blockNumber: BigInt!
+  timestamp: BigInt!
+}
+
+type RiskAlert @entity(immutable: true) {
+  id: ID!
+  user: Bytes!
+  protocol: String!
+  network: String!
+  healthFactor: BigDecimal!
+  riskLevel: String!
+  previousRiskLevel: String!
+  riskScore: Int!
+  blockNumber: BigInt!
+  timestamp: BigInt!
+}
+
+# Current number of Position rows per risk bucket (danger includes HIGH, warning
+# includes CAUTION). Before v5.1.0 these counters only ever increased.
+type ProtocolStats @entity(immutable: false) {
+  id: ID!
+  protocol: String!
+  network: String!
+  totalPositions: BigInt!
+  dangerPositions: BigInt!
+  warningPositions: BigInt!
+  criticalPositions: BigInt!
+  lastUpdated: BigInt!
+}
+
+# Auditable Aave Pool event ledger. Values are raw token base units, not USD,
+# collateral/debt balances, or Aave's onchain health factor.
+# For LIQUIDATION: asset/amountRaw = debt asset/debt repaid;
+# otherAsset/otherAmountRaw = collateral asset/collateral seized.
+type AaveActivity @entity(immutable: true) {
+  id: Bytes!
+  user: Bytes!
+  protocol: String!
+  network: String!
+  kind: String!
+  asset: Bytes!
+  amountRaw: BigInt!
+  otherAsset: Bytes
+  otherAmountRaw: BigInt
+  counterparty: Bytes # Supply/Borrow initiator, Repay payer, Liquidation liquidator, Withdraw recipient; unset for collateral toggles
+  blockNumber: BigInt!
+  timestamp: BigInt!
+  transactionHash: Bytes!
+  logIndex: BigInt!
+}
+
+# The account data below is read directly from Aave V3 Pool.getUserAccountData
+# at the indexed block. Values are NOT derived from raw Supply/Borrow events.
+# Base values use each market's oracle base currency/units, NOT guaranteed USD.
+# HF from the contract has 18 decimals (WAD). Null when debt is zero.
+# Snapshots only exist for users touched by tracked Pool events: NOT a continuous
+# live price feed and NOT a complete view of all users at any point in time.
+type AaveAccountState @entity(immutable: false) {
+  id: ID!
+  user: Bytes!
+  protocol: String!
+  network: String!
+  totalCollateralBaseRaw: BigInt!
+  totalDebtBaseRaw: BigInt!
+  availableBorrowsBaseRaw: BigInt!
+  liquidationThresholdBps: BigInt!
+  ltvBps: BigInt!
+  healthFactorWad: BigInt!
+  healthFactor: BigDecimal
+  hasDebt: Boolean!
+  riskCategory: String! # NO_DEBT, LIQUIDATABLE, DANGER, WARNING, CAUTION, SAFE
+  blockNumber: BigInt!
+  timestamp: BigInt!
+  transactionHash: Bytes!
+}
+
+type AaveAccountObservation @entity(immutable: true) {
+  id: Bytes!
+  user: Bytes!
+  protocol: String!
+  network: String!
+  totalCollateralBaseRaw: BigInt!
+  totalDebtBaseRaw: BigInt!
+  availableBorrowsBaseRaw: BigInt!
+  liquidationThresholdBps: BigInt!
+  ltvBps: BigInt!
+  healthFactorWad: BigInt!
+  healthFactor: BigDecimal
+  hasDebt: Boolean!
+  riskCategory: String! # As-of-block risk from Aave Pool
+  blockNumber: BigInt!
+  timestamp: BigInt!
+  transactionHash: Bytes!
+  logIndex: BigInt!
+}
+
+# Per-chain, per-reserve, per-UTC-day *event flow*, never an outstanding debt,
+# collateral balance, USD valuation or Health Factor. Amounts are raw base units
+# of the specific reserve. Use ERC20 decimals for human-readable token quantities.
+type AaveReserveDay @entity(immutable: false) {
+  id: ID!
+  network: String!
+  protocol: String!
+  reserve: Bytes!
+  dayStart: BigInt!
+  eventCount: BigInt!
+  supplyCount: BigInt!
+  borrowCount: BigInt!
+  repayCount: BigInt!
+  withdrawCount: BigInt!
+  liquidationDebtCount: BigInt!
+  liquidationCollateralCount: BigInt!
+  collateralEnabledCount: BigInt!
+  collateralDisabledCount: BigInt!
+  suppliedRaw: BigInt!
+  borrowedRaw: BigInt!
+  repaidRaw: BigInt!
+  withdrawnRaw: BigInt!
+  liquidationDebtRepaidRaw: BigInt!
+  liquidationCollateralSeizedRaw: BigInt!
+  lastUpdatedBlock: BigInt!
+}
+
+# Immutable event-sourced lending rate/index updates from the Aave Pool.
+# Interest rates and indices are raw RAY (1e27) values, not token quantities.
+type AaveReserveRateUpdate @entity(immutable: true) {
+  id: Bytes!
+  network: String!
+  protocol: String!
+  reserve: Bytes!
+  liquidityRateRay: BigInt!
+  stableBorrowRateRay: BigInt!
+  variableBorrowRateRay: BigInt!
+  liquidityIndexRay: BigInt!
+  variableBorrowIndexRay: BigInt!
+  transactionHash: Bytes!
+  logIndex: BigInt!
+  blockNumber: BigInt!
+  timestamp: BigInt!
+}
+
+# Historical record of user efficiency-mode category choices.
+type AaveEModeChange @entity(immutable: true) {
+  id: Bytes!
+  network: String!
+  protocol: String!
+  user: Bytes!
+  categoryId: Int!
+  transactionHash: Bytes!
+  logIndex: BigInt!
+  blockNumber: BigInt!
+  timestamp: BigInt!
+}
+
+
+# v3 additive, event-triggered risk history for a touched Aave borrower.
+# This is NOT continuous surveillance and is NOT a current/live HF.
+# Minimum HF and transitions are sampled ONLY when Pool events trigger
+# successful getUserAccountData() calls, at block-level state.
+type AaveRiskHistory @entity(immutable: false) {
+  id: ID!
+  user: Bytes!
+  network: String!
+  protocol: String!
+  observations: BigInt!
+  riskCategoryTransitions: BigInt!
+  liquidationEvents: BigInt!
+  firstObservedBlock: BigInt
+  firstObservedTimestamp: BigInt
+  lastObservedBlock: BigInt
+  lastObservedTimestamp: BigInt
+  latestRiskCategory: String!
+  hasObservedDebt: Boolean!
+  minimumObservedHealthFactorWad: BigInt!
+  minimumObservedHealthFactor: BigDecimal
+  minimumObservedBlock: BigInt
+  lastLiquidationBlock: BigInt
+  lastLiquidationTimestamp: BigInt
+}
+
+# Optional historical ERC20 token metadata, loaded once per reserve on first
+# tracked activity. "decimals" is contract-sourced; no USD valuation inferred.
+type AaveReserveAsset @entity(immutable: true) {
+  id: ID!
+  network: String!
+  protocol: String!
+  reserve: Bytes!
+  decimals: Int
+  symbol: String
+  firstSeenBlock: BigInt!
+  metadataAvailable: Boolean!
+}
+
+# v5: index of distinct Pool-event-touched accounts; a discovery CANDIDATE
+# registry, not a census of all debt-bearing or liquidatable addresses.
+type AaveTrackedAccount @entity(immutable: false) {
+  id: ID!
+  user: Bytes!
+  protocol: String!
+  network: String!
+  firstSeenBlock: BigInt!
+  lastSeenBlock: BigInt!
+  lastSeenTimestamp: BigInt!
+  eventCount: BigInt!
+  lastEventKind: String!
+}
+
+# Event-based liquidator analytics; token quantities stay in raw units of
+# individual debt/collateral assets. NOT USD, NOT realised profits.
+type AaveLiquidator @entity(immutable: false) {
+  id: ID!
+  liquidator: Bytes!
+  network: String!
+  protocol: String!
+  liquidationCount: BigInt!
+  liquidationEventCount: BigInt!
+  firstLiquidationBlock: BigInt!
+  lastLiquidationBlock: BigInt!
+  lastLiquidationTimestamp: BigInt!
+}
+
+# Per liquidator and asset, maintain debt/collateral legs separately.
+# IMPORTANT: repayment and seized token values use different units.
+type AaveLiquidatorAsset @entity(immutable: false) {
+  id: ID!
+  liquidator: Bytes!
+  asset: Bytes!
+  network: String!
+  protocol: String!
+  debtLegCount: BigInt!
+  collateralLegCount: BigInt!
+  debtRepaidRaw: BigInt!
+  collateralSeizedRaw: BigInt!
+}
+
+# Event-touched wallet/asset pair. Activity is NOT proof of an open position:
+# repaid, withdrawn, and liquidated exposures can remain in this history.
+type AaveUserAssetTouch @entity(immutable: false) {
+  id: ID!
+  network: String!
+  protocol: String!
+  user: Bytes!
+  asset: Bytes!
+  firstSeenBlock: BigInt!
+  lastSeenBlock: BigInt!
+  lastSeenTimestamp: BigInt!
+  eventCount: BigInt!
+}

@@ -1,0 +1,53 @@
+# Last outgoing transfer of one account for ONE token. This is not the activity
+# of the whole wallet. Receiving tokens does not reset the clock.
+type Sender @entity(immutable: false) {
+  id: Bytes!
+  firstAt: BigInt! # first outgoing transfer observed
+  firstBlock: BigInt!
+  observedFromBlock: BigInt! # first block this tracker covers for the contract
+  historyComplete: Boolean! # true only if that covers the contract since creation
+  token: Bytes!
+  account: Bytes!
+  lastAt: BigInt!
+  lastBlock: BigInt!
+  lastTx: Bytes!
+  outflows: BigInt!
+  alerts: BigInt!
+}
+# Outgoing transfer after at least 24 hours without one. The first observed
+# transfer never creates a row: earlier history is unknown, not "years asleep".
+# The longest gap detectable is limited by observedFromBlock.
+type Awakening @entity(immutable: true) {
+  id: Bytes!
+  tokenInfo: Token!
+  amountNormalized: BigDecimal # null when the token does not report decimals
+  observedFromBlock: BigInt! # first block this tracker covers for the contract
+  historyComplete: Boolean! # true only if that covers the contract since creation
+  token: Bytes!
+  account: Bytes!
+  recipient: Bytes!
+  amount: BigInt!
+  previousAt: BigInt!
+  previousBlock: BigInt!
+  previousTx: Bytes!
+  gapSeconds: BigInt!
+  gapDays: BigInt!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  tx: Bytes!
+  logIndex: BigInt!
+  burn: Boolean!
+  initiatedBySender: Boolean!
+}
+
+# Optional ERC-20 metadata, read once from the contract at readAtBlock. Symbols
+# are self-reported and NOT unique: the address (id) is the identity. A null
+# field means the contract does not report it. Later renames are not tracked.
+type Token @entity(immutable: true) {
+  id: Bytes!
+  symbol: String
+  name: String
+  decimals: Int
+  readAtBlock: BigInt!
+  readAtTimestamp: BigInt!
+}
